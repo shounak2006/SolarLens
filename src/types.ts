@@ -66,11 +66,12 @@ export interface PreprocessingConfig {
   imageSharpening: boolean;
   perspectiveCorrection: boolean;
   colorNormalization: boolean;
+  confidenceThreshold: number;
 }
 
 export type ModelType = "detection" | "segmentation" | "classification";
 
-export type FrameworkType = "YOLOv11" | "SAM2" | "UNet++" | "DeepLabV3+" | "EfficientNet" | "ConvNeXt" | "ViT";
+export type FrameworkType = string;
 
 export interface ModelConfig {
   id: string;
@@ -122,6 +123,47 @@ export type DefectType =
   | "Unknown Anomalies";
 
 export type SeverityLevel = "Low" | "Medium" | "High" | "Critical";
+
+export interface DetectionItem {
+  detection_id: number;
+  class_id: number;
+  class_name: string;
+  confidence: number;
+  bbox: number[]; // [xmin, ymin, xmax, ymax]
+}
+
+export interface InferenceStatistics {
+  total_detections: number;
+  class_distribution: Record<string, number>;
+  average_confidence: number;
+  highest_confidence: number;
+  lowest_confidence: number;
+  inference_time_ms: number;
+  model_filename: string;
+  device: string;
+  input_resolution: string;
+}
+
+export interface InferenceResult {
+  image_id: string;
+  model: string;
+  device: string;
+  input_resolution: string;
+  original_image: string;
+  annotated_image: string;
+  csv: string;
+  pdf: string;
+  detections_json: string;
+  detections: DetectionItem[];
+  count: number;
+  time_ms: number;
+  processing_time_ms: number;
+  statistics: InferenceStatistics;
+  masks: any[];
+  classifications: Record<string, any>;
+  severity_scores: Record<string, any>;
+  status: string;
+}
 
 export interface InspectionReportData {
   inspectionId: string;

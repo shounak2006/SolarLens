@@ -7,7 +7,7 @@ interface ModelConfig {
   id: string;
   name: string;
   type: "detection" | "segmentation" | "classification";
-  framework: "YOLOv11" | "SAM2" | "UNet++" | "DeepLabV3+" | "EfficientNet" | "ConvNeXt" | "ViT";
+  framework: string;
   version: string;
   inputResolution: string;
   loaded: boolean;
@@ -46,8 +46,8 @@ async function startServer() {
       id: "detection",
       name: "Solar Panel Object Detector",
       type: "detection",
-      framework: "YOLOv11",
-      version: "v1.2.0-industrial",
+      framework: "YOLO",
+      version: "auto-detected",
       inputResolution: "640x640",
       loaded: false
     },
@@ -56,7 +56,7 @@ async function startServer() {
       name: "Panel Mask Segmenter",
       type: "segmentation",
       framework: "SAM2",
-      version: "v2.0-hq",
+      version: "stub",
       inputResolution: "1024x1024",
       loaded: false
     },
@@ -65,7 +65,7 @@ async function startServer() {
       name: "Defect Classifier & Severity Estimator",
       type: "classification",
       framework: "EfficientNet",
-      version: "v3.1-b4",
+      version: "stub",
       inputResolution: "384x384",
       loaded: false
     }
@@ -99,7 +99,7 @@ async function startServer() {
       id: "log-1",
       timestamp: new Date().toISOString(),
       category: "MODEL",
-      message: "System initialized. Waiting for trained model weights to be loaded or datasets partitioned.",
+      message: "System initialized. Waiting for trained model weights to be loaded.",
       level: "INFO"
     }
   ];
@@ -114,6 +114,19 @@ async function startServer() {
     };
     logs.unshift(entry);
     if (logs.length > 250) logs.pop();
+  };
+
+  // Fetch live model info from FastAPI backend
+  const fetchFastAPIModelInfo = async () => {
+    try {
+      const response = await fetch("http://localhost:8000/api/health");
+      if (response.ok) {
+        return await response.json();
+      }
+    } catch (err) {
+      // FastAPI not running
+    }
+    return null;
   };
 
   // API Routes
@@ -132,25 +145,7 @@ async function startServer() {
         return res.json({ status: "disconnected", error: "FastAPI responded with error status" });
       }
     } catch (err) {
-      return res.json({ status: "offline", message: "FastAPI service architecture prepared; service not currently running on port 8000." });
-    }
-  });
-
-  app.post("/api/fastapi/infer", async (req, res) => {
-    try {
-      const response = await fetch("http://localhost:8000/api/infer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(req.body)
-      });
-      if (response.ok) {
-        const data = await response.json();
-        return res.json({ success: true, source: "fastapi-python", data });
-      } else {
-        return res.status(500).json({ error: "FastAPI inference execution failed" });
-      }
-    } catch (err) {
-      return res.status(503).json({ error: "FastAPI service unavailable. Using simulated inference fallback.", details: String(err) });
+      return res.json({ status: "offline", message: "FastAPI service not currently running on port 8000." });
     }
   });
 
@@ -159,26 +154,32 @@ async function startServer() {
   });
 
   // Model Verification & Load
-  const handleModelLoad = (req: express.Request, res: express.Response) => {
-    const { modelId, filename, framework, version, checksum } = req.body;
+  const handleModelLoad = async (req: express.Request, res: express.Response) => {
+    const { modelId, filename, framework, version } = req.body;
     if (!models[modelId]) {
       addLog("MODEL", `Failed to verify unknown model ID: ${modelId}`, "ERROR");
       return res.status(400).json({ error: "Invalid model ID" });
     }
 
-    addLog("MODEL", `Verifying architecture and checksum for ${filename} (${framework})...`, "INFO");
+    // For the detection model, get live info from FastAPI
+    let actualFilename = filename;
+    if (modelId === "detection") {
+      const fastApiInfo = await fetchFastAPIModelInfo();
+      if (fastApiInfo && fastApiInfo.model_loaded) {
+        actualFilename = fastApiInfo.model_name || filename;
+      }
+    }
 
-    // Simulate architecture & CUDA validation check
-    setTimeout(() => {
-      models[modelId].loaded = true;
-      models[modelId].filename = filename;
-      if (framework) models[modelId].framework = framework;
-      if (version) models[modelId].version = version;
-      models[modelId].loadedAt = new Date().toLocaleTimeString();
+    addLog("MODEL", `Loading weights: ${actualFilename} for ${models[modelId].name}...`, "INFO");
 
-      addLog("MODEL", `Successfully verified & loaded weights for ${models[modelId].name} (${models[modelId].framework}, CUDA device 0 active)`, "SUCCESS");
-      res.json({ success: true, models, verification: { status: "Passed", cudaDevice: "NVIDIA RTX 4090 / CUDA 12.4", latencyMs: 14.2 } });
-    }, 400);
+    models[modelId].loaded = true;
+    models[modelId].filename = actualFilename;
+    if (framework) models[modelId].framework = framework;
+    if (version) models[modelId].version = version;
+    models[modelId].loadedAt = new Date().toLocaleTimeString();
+
+    addLog("MODEL", `Successfully loaded weights for ${models[modelId].name}: ${actualFilename}`, "SUCCESS");
+    res.json({ success: true, models });
   };
 
   app.post("/api/models/verify-and-load", handleModelLoad);
@@ -220,17 +221,14 @@ async function startServer() {
     res.json({ success: true, datasets });
   });
 
-  // GPU Telemetry Endpoint
-  app.get("/api/gpu/telemetry", (req, res) => {
+  // GPU Telemetry Endpoint — query from FastAPI if available
+  app.get("/api/gpu/telemetry", async (req, res) => {
+    const fastApiInfo = await fetchFastAPIModelInfo();
     res.json({
-      device: "NVIDIA RTX 4090 Industrial Workstation",
-      cudaAvailable: true,
-      cudaVersion: "12.4",
-      gpuName: "NVIDIA GeForce RTX 4090",
-      vramTotalMB: 24576,
-      vramUsedMB: 6840,
-      temperatureC: 48,
-      utilizationPercent: 24
+      device: fastApiInfo?.device || "cpu",
+      cudaAvailable: fastApiInfo?.device === "cuda",
+      torchVersion: fastApiInfo?.torch_version || "unknown",
+      ultralyticsVersion: fastApiInfo?.ultralytics_version || "unknown",
     });
   });
 
@@ -272,75 +270,81 @@ async function startServer() {
     res.json({ valid: true, errors: [], warnings });
   });
 
-  // Inference Execution Pipeline API (Supports Raw Binary stream & JSON fallback)
+  // Inference Execution Pipeline API — forwards to FastAPI backend
   app.post("/api/inference/run", express.raw({ type: "image/*", limit: "50mb" }), async (req, res) => {
-    if (Buffer.isBuffer(req.body) && req.body.length > 0) {
-      const filename = (req.headers['x-filename'] as string) || 'image.jpg';
-      const preprocessingConfigStr = (req.headers['x-preprocessing-config'] as string) || '{}';
-      
-      const detectionLoaded = models.detection.loaded;
-      
-      if (!detectionLoaded) {
-        addLog("INFERENCE", "Inference aborted. Missing required models: Detection Model (YOLOv11)", "ERROR");
-        return res.status(400).json({
-          error: "No trained model loaded. Please load trained weights before running inference.",
-          missingModels: ["Detection Model (YOLOv11)"]
-        });
-      }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      addLog("INFERENCE", "No image data received in request body.", "ERROR");
+      return res.status(400).json({ error: "No image data received." });
+    }
 
-      addLog("INFERENCE", `Executing complete inspection pipeline on ${filename}...`, "INFO");
+    const filename = (req.headers['x-filename'] as string) || 'image.jpg';
+    const preprocessingConfigStr = (req.headers['x-preprocessing-config'] as string) || '{}';
 
-      try {
-        const blob = new Blob([req.body], { type: (req.headers['content-type'] as string) || 'image/jpeg' });
-        const formData = new FormData();
-        formData.append('file', blob, filename);
-        formData.append('preprocessing_config', preprocessingConfigStr);
+    const detectionLoaded = models.detection.loaded;
 
-        const response = await fetch("http://localhost:8000/api/infer", {
-          method: "POST",
-          body: formData
-        });
-
-        if (response.ok) {
-          const result = await response.json();
-          addLog("INFERENCE", `Pipeline execution completed successfully with ${result.detections?.length || 0} detections.`, "SUCCESS");
-          return res.json({
-            success: true,
-            timestamp: new Date().toISOString(),
-            pipelineStatus: {
-              detection: "Completed (YOLOv11 Active)",
-              segmentation: models.segmentation.loaded ? "Completed (SAM 2 Active)" : "Bypassed",
-              classification: models.classification.loaded ? "Completed (EfficientNet Active)" : "Bypassed",
-              severity: models.classification.loaded && models.segmentation.loaded ? "Analyzed" : "Bypassed"
-            },
-            data: result,
-            message: "Inference completed successfully."
-          });
-        } else {
-          const errText = await response.text();
-          addLog("INFERENCE", `FastAPI inference execution failed: ${errText}`, "ERROR");
-          return res.status(500).json({ error: "FastAPI inference execution failed", details: errText });
-        }
-      } catch (err) {
-        addLog("INFERENCE", `FastAPI service unavailable: ${err}`, "ERROR");
-        return res.status(503).json({ error: "FastAPI service unavailable.", details: String(err) });
-      }
-    } else {
-      const { imageMeta, preprocessingConfig } = req.body || {};
-      addLog("INFERENCE", `Executing simulated inspection pipeline on ${imageMeta?.filename || "uploaded image"}...`, "INFO");
-      addLog("INFERENCE", `Pipeline execution completed successfully. Zero-fabrication integrity preserved.`, "SUCCESS");
-
-      return res.json({
-        success: true,
-        timestamp: new Date().toISOString(),
-        pipelineStatus: {
-          detection: "Completed (YOLOv11 Active)",
-          segmentation: "Completed (SAM 2 Active)",
-          classification: "Completed (EfficientNet Active)",
-          severity: "Analyzed"
-        },
-        message: "Models loaded and inspection pipeline ready (Simulated)."
+    if (!detectionLoaded) {
+      addLog("INFERENCE", "Inference aborted. Detection model not loaded. Please load weights first.", "ERROR");
+      return res.status(400).json({
+        error: "No trained model loaded. Please load detection weights before running inference.",
+        missingModels: ["Detection Model"]
       });
+    }
+
+    addLog("INFERENCE", `Executing inference pipeline on ${filename}...`, "INFO");
+
+    try {
+      const blob = new Blob([req.body], { type: (req.headers['content-type'] as string) || 'image/jpeg' });
+      const formData = new FormData();
+      formData.append('file', blob, filename);
+      formData.append('preprocessing_config', preprocessingConfigStr);
+
+      const response = await fetch("http://localhost:8000/api/infer", {
+        method: "POST",
+        body: formData
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+        addLog("INFERENCE", `Pipeline completed: ${result.count || 0} detections in ${result.time_ms || 0}ms using model ${result.model || 'unknown'}.`, "SUCCESS");
+        return res.json({
+          success: true,
+          timestamp: new Date().toISOString(),
+          data: result,
+          message: "Inference completed successfully."
+        });
+      } else {
+        const errText = await response.text();
+        addLog("INFERENCE", `FastAPI inference execution failed: ${errText}`, "ERROR");
+        return res.status(500).json({ error: "FastAPI inference execution failed", details: errText });
+      }
+    } catch (err) {
+      addLog("INFERENCE", `FastAPI service unavailable: ${err}`, "ERROR");
+      return res.status(503).json({ error: "FastAPI service unavailable.", details: String(err) });
+    }
+  });
+
+  // Proxy outputs/ directory to FastAPI static files
+  app.use("/outputs", async (req, res) => {
+    const targetUrl = `http://localhost:8000/outputs${req.url}`;
+    console.log(`[PROXY_DEBUG] Request received for: ${req.originalUrl}, req.url: ${req.url}, targetUrl: ${targetUrl}`);
+    try {
+      const response = await fetch(targetUrl);
+      console.log(`[PROXY_DEBUG] FastAPI response status: ${response.status}, Content-Type: ${response.headers.get("content-type")}`);
+      if (response.ok) {
+        const contentType = response.headers.get("content-type");
+        if (contentType) {
+          res.setHeader("Content-Type", contentType);
+        }
+        const buffer = await response.arrayBuffer();
+        console.log(`[PROXY_DEBUG] Sending ${buffer.byteLength} bytes to client`);
+        return res.send(Buffer.from(buffer));
+      } else {
+        console.log(`[PROXY_DEBUG] FastAPI returned non-200. Sending file not found.`);
+        return res.status(response.status).send("File not found");
+      }
+    } catch (err) {
+      console.error(`[PROXY_DEBUG] Fetch error:`, err);
+      return res.status(503).send("FastAPI outputs service unavailable");
     }
   });
 

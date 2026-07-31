@@ -94,6 +94,22 @@ export function PreprocessingView() {
                 />
               </div>
 
+              <div className="space-y-2">
+                <div className="flex justify-between text-xs text-slate-300">
+                  <span>Inference Confidence Threshold</span>
+                  <span className="font-mono">{(preprocessingConfig.confidenceThreshold * 100).toFixed(0)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0.01"
+                  max="1.00"
+                  step="0.01"
+                  value={preprocessingConfig.confidenceThreshold}
+                  onChange={(e) => handleSlider("confidenceThreshold", Number(e.target.value))}
+                  className="w-full accent-amber-500"
+                />
+              </div>
+
               <div className="pt-4 border-t border-slate-800 space-y-3">
                 {[
                   { key: "noiseRemoval", label: "Non-Local Means Noise Removal", desc: "Suppress sensor grain in EL images" },

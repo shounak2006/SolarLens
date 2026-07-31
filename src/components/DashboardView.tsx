@@ -6,12 +6,12 @@ import { ModelConfig } from "../types";
 export function DashboardView() {
   const { setActiveTab, activeImage, models, inferenceComplete } = useApp();
 
-  const allModelsLoaded = (Object.values(models) as ModelConfig[]).every(m => m.loaded);
+  const detectionLoaded = models.detection.loaded;
 
   const steps = [
     { title: "1. Image Upload", desc: "Upload high-res EL or thermography images (JPG, PNG, TIFF)", icon: UploadCloud, tab: "upload", done: !!activeImage },
     { title: "2. Image Validation & Preprocessing", desc: "Validate resolution, remove noise, apply CLAHE & contrast enhancement", icon: Sliders, tab: "preprocess", done: !!activeImage },
-    { title: "3. Model Management", desc: "Load trained weights (.pt, .onnx, .engine) for YOLOv11, SAM 2, EfficientNet", icon: Cpu, tab: "models", done: allModelsLoaded },
+    { title: "3. Model Management", desc: "Load trained detection weights (.pt) for the YOLO model", icon: Cpu, tab: "models", done: detectionLoaded },
     { title: "4. Inspection Pipeline", desc: "Run detection, segmentation, defect detection, and severity analysis", icon: Layers, tab: "pipeline", done: inferenceComplete },
     { title: "5. Engineering Reports", desc: "Export compliant engineering reports in PDF, CSV, or JSON", icon: FileText, tab: "reports", done: inferenceComplete },
   ];
@@ -79,17 +79,17 @@ export function DashboardView() {
           <div>
             <div className="flex items-center justify-between mb-4">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Trained Model Weights</span>
-              {allModelsLoaded ? <CheckCircle2 className="w-5 h-5 text-emerald-400" /> : <AlertTriangle className="w-5 h-5 text-amber-400" />}
+              {detectionLoaded ? <CheckCircle2 className="w-5 h-5 text-emerald-400" /> : <AlertTriangle className="w-5 h-5 text-amber-400" />}
             </div>
             <h3 className="text-lg font-semibold text-white mb-1">
-              {(Object.values(models) as ModelConfig[]).filter(m => m.loaded).length} / 3 Models Loaded
+              {models.detection.loaded ? "Detection Model Loaded" : "Detection Model Required"}
             </h3>
             <p className="text-xs text-slate-400">
-              YOLOv11, SAM 2, and EfficientNet weights required for full inference pipeline.
+              Detection model weights required for inference pipeline.
             </p>
           </div>
           <div className="mt-6 pt-4 border-t border-slate-800 flex justify-between items-center">
-            <span className="text-xs text-slate-400">{allModelsLoaded ? "All weights active" : "Weights required"}</span>
+            <span className="text-xs text-slate-400">{detectionLoaded ? "Detection weights active" : "Weights required"}</span>
             <button
               onClick={() => setActiveTab("models")}
               className="text-xs text-amber-400 hover:text-amber-300 font-medium flex items-center gap-1 cursor-pointer"

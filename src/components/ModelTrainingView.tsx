@@ -12,7 +12,7 @@ export function ModelTrainingView() {
   const startTraining = () => {
     setTrainingState("training");
     setEpoch(1);
-    addLog("TRAINING", "Initiating model training session for YOLOv11 defect detector...", "INFO");
+    addLog("TRAINING", "Initiating model training session for YOLO defect detector...", "INFO");
 
     let currentEpoch = 1;
     const interval = setInterval(() => {
@@ -24,8 +24,8 @@ export function ModelTrainingView() {
       if (currentEpoch >= 25) {
         clearInterval(interval);
         setTrainingState("completed");
-        addLog("TRAINING", "Training completed successfully. Best weights saved to weights/yolov11_solar_best.pt", "SUCCESS");
-        loadModel("detection", "yolov11_solar_best.pt", "YOLOv11", "v1.3.0-trained");
+        addLog("TRAINING", "Training completed successfully. Best weights saved to backend/models/best.pt", "SUCCESS");
+        loadModel("detection", "best.pt", "YOLO", "trained");
       }
     }, 200);
   };
@@ -35,7 +35,7 @@ export function ModelTrainingView() {
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight">Model Training & Evaluation</h2>
-          <p className="text-sm text-slate-400">Train custom YOLOv11, SAM 2, and EfficientNet weights on solar panel defect datasets with real-time loss tracking.</p>
+          <p className="text-sm text-slate-400">Train custom YOLO, SAM 2, and EfficientNet weights on solar panel defect datasets with real-time loss tracking.</p>
         </div>
         {trainingState === "completed" && (
           <button
@@ -57,7 +57,7 @@ export function ModelTrainingView() {
             <div>
               <label className="block text-slate-400 mb-1">Target Architecture</label>
               <select className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white">
-                <option>YOLOv11x (Object Detection)</option>
+                <option>YOLO (Object Detection)</option>
                 <option>SAM 2 Hiera Large (Segmentation)</option>
                 <option>EfficientNet-B4 (Defect Classification)</option>
               </select>

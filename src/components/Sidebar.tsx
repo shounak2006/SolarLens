@@ -6,14 +6,14 @@ import { ModelConfig } from "../types";
 export function Sidebar() {
   const { activeTab, setActiveTab, models, activeImage, inferenceComplete } = useApp();
 
-  const allModelsLoaded = (Object.values(models) as ModelConfig[]).every(m => m.loaded);
+  const detectionLoaded = models.detection.loaded;
 
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, badge: null },
     { id: "upload", label: "Image Upload", icon: UploadCloud, badge: activeImage ? "1" : null },
     { id: "datasets", label: "Dataset Manager", icon: Database, badge: "2 Active" },
     { id: "preprocess", label: "Preprocessing", icon: Sliders, badge: null },
-    { id: "pipeline", label: "Inspection Pipeline", icon: Layers, badge: allModelsLoaded ? "Ready" : "Weights Needed" },
+    { id: "pipeline", label: "Inspection Pipeline", icon: Layers, badge: detectionLoaded ? "Ready" : "Weights Needed" },
     { id: "training", label: "Model Training", icon: PlayCircle, badge: "GPU Ready" },
     { id: "models", label: "Model Management", icon: Cpu, badge: (Object.values(models) as ModelConfig[]).filter(m => m.loaded).length + "/3" },
     { id: "reports", label: "Engineering Reports", icon: FileText, badge: inferenceComplete ? "Ready" : "Locked" },
@@ -46,7 +46,7 @@ export function Sidebar() {
               </div>
               {item.badge && (
                 <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
-                  item.badge === "Ready" || item.badge === "3/3"
+                  item.badge === "Ready" || (typeof item.badge === "string" && item.badge.includes("/3"))
                     ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                     : item.badge === "Weights Needed" || item.badge === "Locked"
                     ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"

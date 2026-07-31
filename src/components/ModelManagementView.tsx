@@ -1,18 +1,20 @@
 import React from "react";
 import { useApp } from "../store/AppContext";
-import { Cpu, CheckCircle2, AlertTriangle, Upload, RefreshCw, Trash2, Database } from "lucide-react";
+import { Cpu, CheckCircle2, Upload, Trash2, Database } from "lucide-react";
 import { ModelConfig } from "../types";
 
 export function ModelManagementView() {
   const { models, loadModel, unloadModel, addLog } = useApp();
 
-  const handleSimulatedWeightUpload = (modelId: string) => {
-    const filenameNames: Record<string, string> = {
-      detection: "yolov11x_solar_best.pt",
-      segmentation: "sam2_hiera_large_panel_mask.onnx",
-      classification: "efficientnet_b4_defects_v3.engine"
+  const handleWeightLoad = (modelId: string) => {
+    // Use the actual filename from backend/models/best.pt for detection
+    // For segmentation and classification, these are architecture stubs
+    const filenames: Record<string, string> = {
+      detection: "best.pt",
+      segmentation: "stub (no weights file)",
+      classification: "stub (no weights file)"
     };
-    const filename = filenameNames[modelId] || "custom_model_weights.pt";
+    const filename = filenames[modelId] || "custom_model_weights.pt";
     loadModel(modelId, filename);
   };
 
@@ -84,7 +86,7 @@ export function ModelManagementView() {
                 </button>
               ) : (
                 <button
-                  onClick={() => handleSimulatedWeightUpload(model.id)}
+                  onClick={() => handleWeightLoad(model.id)}
                   className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-md shadow-amber-500/10"
                 >
                   <Upload className="w-3.5 h-3.5" />

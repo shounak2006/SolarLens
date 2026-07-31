@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { UploadedImage, ValidationResult, PreprocessingConfig, ModelConfig, ModelsState, LogEntry } from "../types";
+import { UploadedImage, ValidationResult, PreprocessingConfig, ModelConfig, ModelsState, LogEntry, InferenceResult } from "../types";
 
 interface AppContextType {
   activeTab: string;
@@ -24,6 +24,7 @@ interface AppContextType {
   isProcessing: boolean;
   setIsProcessing: (val: boolean) => void;
   runPipelineInference: () => Promise<boolean>;
+  inferenceResult: InferenceResult | null;
 }
 
 const defaultPreprocessing: PreprocessingConfig = {
@@ -36,6 +37,7 @@ const defaultPreprocessing: PreprocessingConfig = {
   imageSharpening: true,
   perspectiveCorrection: false,
   colorNormalization: true,
+  confidenceThreshold: 0.10,
 };
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -53,8 +55,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: "detection",
       name: "Solar Panel Object Detector",
       type: "detection",
-      framework: "YOLOv11",
-      version: "v1.2.0-industrial",
+      framework: "YOLO",
+      version: "auto-detected",
       inputResolution: "640x640",
       loaded: false
     },
@@ -63,7 +65,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       name: "Panel Mask Segmenter",
       type: "segmentation",
       framework: "SAM2",
-      version: "v2.0-hq",
+      version: "stub",
       inputResolution: "1024x1024",
       loaded: false
     },
@@ -72,7 +74,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       name: "Defect Classifier & Severity Estimator",
       type: "classification",
       framework: "EfficientNet",
-      version: "v3.1-b4",
+      version: "stub",
       inputResolution: "384x384",
       loaded: false
     }
@@ -83,13 +85,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: "log-init",
       timestamp: new Date().toLocaleTimeString(),
       category: "MODEL",
-      message: "Platform initialized. Awaiting model weights upload for YOLOv11, SAM 2, and EfficientNet.",
+      message: "Platform initialized. Load detection model weights to begin inference.",
       level: "INFO"
     }
   ]);
 
   const [inferenceComplete, setInferenceComplete] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [inferenceResult, setInferenceResult] = useState<InferenceResult | null>(null);
 
   const addLog = (category: LogEntry["category"], message: string, level: LogEntry["level"] = "INFO") => {
     const newEntry: LogEntry = {
@@ -119,7 +122,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const data = await res.json();
       if (data.success) {
         setModels(data.models);
-        addLog("MODEL", `Loaded weights file '${filename}' for ${models[modelId]?.name || modelId}`, "SUCCESS");
+        addLog("MODEL", `Loaded weights file '${data.models[modelId]?.filename || filename}' for ${models[modelId]?.name || modelId}`, "SUCCESS");
       }
     } catch (err) {
       addLog("MODEL", `Error loading model ${modelId}: ${err}`, "ERROR");
@@ -137,6 +140,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (data.success) {
         setModels(data.models);
         setInferenceComplete(false);
+        setInferenceResult(null);
         addLog("MODEL", `Unloaded model ${models[modelId]?.name || modelId}`, "WARN");
       }
     } catch (err) {
@@ -146,7 +150,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const runPipelineInference = async (): Promise<boolean> => {
     setIsProcessing(true);
-    addLog("INFERENCE", "Starting inspection pipeline verification...", "INFO");
+    addLog("INFERENCE", "Starting inspection pipeline...", "INFO");
 
     if (!activeImage || !activeImage.file) {
       setIsProcessing(false);
@@ -169,14 +173,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const data = await res.json();
       if (!res.ok) {
         setIsProcessing(false);
-        addLog("INFERENCE", data.error || "Inference failed due to missing models.", "ERROR");
-        alert(data.error || "No trained model loaded. Please load trained weights before running inference.");
+        addLog("INFERENCE", data.error || "Inference failed.", "ERROR");
+        alert(data.error || "No trained model loaded. Please load detection weights before running inference.");
         return false;
       }
 
+      // Store the full inference result from FastAPI
+      const result: InferenceResult = data.data;
+      setInferenceResult(result);
       setIsProcessing(false);
       setInferenceComplete(true);
-      addLog("INFERENCE", `Inspection pipeline executed successfully. Detections found: ${data.data?.detections?.length || 0}`, "SUCCESS");
+      addLog(
+        "INFERENCE",
+        `Pipeline completed: ${result.count} detections in ${result.time_ms}ms using ${result.model}`,
+        "SUCCESS"
+      );
       return true;
     } catch (err) {
       setIsProcessing(false);
@@ -209,7 +220,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setInferenceComplete,
         isProcessing,
         setIsProcessing,
-        runPipelineInference
+        runPipelineInference,
+        inferenceResult
       }}
     >
       {children}
