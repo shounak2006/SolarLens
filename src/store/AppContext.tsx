@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { UploadedImage, ValidationResult, PreprocessingConfig, ModelConfig, ModelsState, LogEntry, InferenceResult } from "../types";
+import { UploadedImage, ValidationResult, PreprocessingConfig, ModelsState, LogEntry, InferenceResult, MaintenanceTicket, TicketStatus } from "../types";
 
 interface AppContextType {
   activeTab: string;
@@ -25,6 +25,9 @@ interface AppContextType {
   setIsProcessing: (val: boolean) => void;
   runPipelineInference: () => Promise<boolean>;
   inferenceResult: InferenceResult | null;
+  tickets: MaintenanceTicket[];
+  fetchTickets: () => Promise<void>;
+  updateTicketStatus: (ticketId: string, status: TicketStatus) => Promise<boolean>;
 }
 
 const defaultPreprocessing: PreprocessingConfig = {
@@ -93,6 +96,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [inferenceComplete, setInferenceComplete] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [inferenceResult, setInferenceResult] = useState<InferenceResult | null>(null);
+  const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
 
   const addLog = (category: LogEntry["category"], message: string, level: LogEntry["level"] = "INFO") => {
     const newEntry: LogEntry = {
@@ -104,12 +108,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
     setLogs(prev => [newEntry, ...prev]);
 
-    // Also notify backend if desired
     fetch("/api/logs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ category, message, level })
     }).catch(() => {});
+  };
+
+  const fetchTickets = async () => {
+    try {
+      const res = await fetch("/api/tickets");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.tickets) {
+          setTickets(data.tickets);
+        }
+      }
+    } catch (err) {
+      console.error("Error fetching tickets:", err);
+    }
+  };
+
+  useEffect(() => {
+    fetchTickets();
+  }, []);
+
+  const updateTicketStatus = async (ticketId: string, status: TicketStatus): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/tickets/${ticketId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status })
+      });
+      if (res.ok) {
+        addLog("INFERENCE", `Updated ticket ${ticketId} status to ${status}`, "SUCCESS");
+        await fetchTickets();
+        return true;
+      }
+      return false;
+    } catch (err) {
+      addLog("ERROR", `Failed to update ticket ${ticketId}: ${err}`, "ERROR");
+      return false;
+    }
   };
 
   const loadModel = async (modelId: string, filename: string, framework?: any, version?: string) => {
@@ -178,11 +218,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
-      // Store the full inference result from FastAPI
       const result: InferenceResult = data.data;
       setInferenceResult(result);
       setIsProcessing(false);
       setInferenceComplete(true);
+      
+      await fetchTickets();
+
       addLog(
         "INFERENCE",
         `Pipeline completed: ${result.count} detections in ${result.time_ms}ms using ${result.model}`,
@@ -221,7 +263,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         isProcessing,
         setIsProcessing,
         runPipelineInference,
-        inferenceResult
+        inferenceResult,
+        tickets,
+        fetchTickets,
+        updateTicketStatus
       }}
     >
       {children}

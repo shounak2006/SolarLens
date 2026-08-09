@@ -9,8 +9,6 @@ export interface UploadedImage {
   uploadedAt: string;
   file?: File;
   metadata?: {
-    gpsLat?: string;
-    gpsLng?: string;
     droneAltitude?: string;
     cameraModel?: string;
     sensorType?: "RGB" | "Thermal" | "Electroluminescence (EL)";
@@ -110,26 +108,58 @@ export type PipelineStep =
   | "visualization"
   | "report";
 
-export type DefectType =
-  | "Micro Cracks"
-  | "Broken Glass"
-  | "Delamination"
-  | "Burn Marks"
-  | "Dust"
-  | "Soiling"
-  | "Bird Droppings"
-  | "Corrosion"
-  | "Moisture Damage"
-  | "Unknown Anomalies";
+export type SeverityLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 
-export type SeverityLevel = "Low" | "Medium" | "High" | "Critical";
+export type MaintenanceAction =
+  | "MONITOR"
+  | "REVIEW"
+  | "MAINTENANCE_REQUIRED"
+  | "PRIORITY_MAINTENANCE";
+
+export type TicketStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
 
 export interface DetectionItem {
   detection_id: number;
   class_id: number;
   class_name: string;
   confidence: number;
-  bbox: number[]; // [xmin, ymin, xmax, ymax]
+  bbox: number[] | { xmin: number; ymin: number; xmax: number; ymax: number };
+  severity_score?: number;
+  severity_level?: SeverityLevel;
+  recommended_action?: MaintenanceAction;
+  ticket_id?: string | null;
+  crop_path?: string | null;
+}
+
+export interface MaintenanceTicket {
+  ticket_id: string;
+  inspection_id: string;
+  detection_id: number;
+  class_name: string;
+  confidence: number;
+  severity_score: number;
+  severity_level: SeverityLevel;
+  priority: "HIGH" | "CRITICAL";
+  recommended_action: MaintenanceAction;
+  status: TicketStatus;
+  reason: string;
+  created_at: string;
+}
+
+export interface SeveritySummary {
+  total_detections: number;
+  low: number;
+  medium: number;
+  high: number;
+  critical: number;
+}
+
+export interface MaintenanceSummary {
+  monitor_count: number;
+  review_count: number;
+  maintenance_required_count: number;
+  priority_maintenance_count: number;
+  total_tickets: number;
 }
 
 export interface InferenceStatistics {
@@ -145,6 +175,7 @@ export interface InferenceStatistics {
 }
 
 export interface InferenceResult {
+  inspection_id?: string;
   image_id: string;
   model: string;
   device: string;
@@ -155,6 +186,10 @@ export interface InferenceResult {
   pdf: string;
   detections_json: string;
   detections: DetectionItem[];
+  normalized_detections?: DetectionItem[];
+  severity_summary?: SeveritySummary;
+  maintenance_summary?: MaintenanceSummary;
+  tickets?: MaintenanceTicket[];
   count: number;
   time_ms: number;
   processing_time_ms: number;

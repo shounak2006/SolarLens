@@ -242,6 +242,43 @@ async function startServer() {
     res.json({ success: true });
   });
 
+  // Ticket Management & History Gateway Endpoints (Proxy to FastAPI)
+  app.get("/api/tickets", async (req, res) => {
+    try {
+      const queryStr = req.query.status ? `?status=${req.query.status}` : "";
+      const response = await fetch(`http://localhost:8000/api/tickets${queryStr}`);
+      const data = await response.json();
+      return res.status(response.status).json(data);
+    } catch (err) {
+      return res.status(503).json({ error: "FastAPI service unavailable", details: String(err) });
+    }
+  });
+
+  app.patch("/api/tickets/:id/status", async (req, res) => {
+    try {
+      const response = await fetch(`http://localhost:8000/api/tickets/${req.params.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req.body)
+      });
+      const data = await response.json();
+      return res.status(response.status).json(data);
+    } catch (err) {
+      return res.status(503).json({ error: "FastAPI service unavailable", details: String(err) });
+    }
+  });
+
+  app.get("/api/history", async (req, res) => {
+    try {
+      const limit = req.query.limit || 50;
+      const response = await fetch(`http://localhost:8000/api/history?limit=${limit}`);
+      const data = await response.json();
+      return res.status(response.status).json(data);
+    } catch (err) {
+      return res.status(503).json({ error: "FastAPI service unavailable", details: String(err) });
+    }
+  });
+
   // Validation API
   app.post("/api/validate", (req, res) => {
     const { filename, size, type, width, height } = req.body;

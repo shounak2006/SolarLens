@@ -1,13 +1,3 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
 import React from "react";
 import { AppProvider, useApp } from "./store/AppContext";
 import { Header } from "./components/Header";
@@ -20,6 +10,7 @@ import { InspectionPipelineView } from "./components/InspectionPipelineView";
 import { ModelTrainingView } from "./components/ModelTrainingView";
 import { ModelManagementView } from "./components/ModelManagementView";
 import { ReportsView } from "./components/ReportsView";
+import { MaintenanceTicketsView } from "./components/MaintenanceTicketsView";
 import { LogsView } from "./components/LogsView";
 import { SettingsView } from "./components/SettingsView";
 
@@ -40,6 +31,7 @@ function MainLayout() {
           {activeTab === "training" && <ModelTrainingView />}
           {activeTab === "models" && <ModelManagementView />}
           {activeTab === "reports" && <ReportsView />}
+          {activeTab === "tickets" && <MaintenanceTicketsView />}
           {activeTab === "logs" && <LogsView />}
           {activeTab === "settings" && <SettingsView />}
         </main>
@@ -55,4 +47,3 @@ export default function App() {
     </AppProvider>
   );
 }
-

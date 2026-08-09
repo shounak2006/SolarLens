@@ -4,16 +4,19 @@ import cv2
 import numpy as np
 import torch
 import ultralytics
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Query
 from pydantic import BaseModel
 from typing import Dict, Any, List, Optional
+
 from backend.inference.pipeline import InspectionPipeline
+from backend.database.repository import InspectionRepository
 from backend.utils.logger import setup_logger
 
 logger = setup_logger("inference_router")
 
 router = APIRouter(prefix="/api", tags=["inference"])
 pipeline = InspectionPipeline()
+repo = InspectionRepository()
 
 
 class DetectionItem(BaseModel):
@@ -22,6 +25,38 @@ class DetectionItem(BaseModel):
     class_name: str
     confidence: float
     bbox: List[float]
+
+
+class NormalizedDetectionItem(BaseModel):
+    detection_id: int
+    class_id: int
+    class_name: str
+    confidence: float
+    bbox: Any # dict or list
+    severity_score: float
+    severity_level: str
+    recommended_action: str
+    ticket_id: Optional[str] = None
+    crop_path: Optional[str] = None
+
+
+class MaintenanceTicketItem(BaseModel):
+    ticket_id: str
+    inspection_id: str
+    detection_id: int
+    class_name: str
+    confidence: float
+    severity_score: float
+    severity_level: str
+    priority: str
+    recommended_action: str
+    status: str
+    reason: str
+    created_at: str
+
+
+class TicketStatusUpdateRequest(BaseModel):
+    status: str
 
 
 class InferenceStatistics(BaseModel):
@@ -37,6 +72,7 @@ class InferenceStatistics(BaseModel):
 
 
 class InferenceResponse(BaseModel):
+    inspection_id: str
     image_id: str
     model: str
     device: str
@@ -47,6 +83,10 @@ class InferenceResponse(BaseModel):
     pdf: str
     detections_json: str
     detections: List[DetectionItem]
+    normalized_detections: Optional[List[NormalizedDetectionItem]] = []
+    severity_summary: Optional[Dict[str, int]] = {}
+    maintenance_summary: Optional[Dict[str, int]] = {}
+    tickets: Optional[List[MaintenanceTicketItem]] = []
     count: int
     time_ms: float
     processing_time_ms: float
@@ -88,7 +128,6 @@ async def run_inference(
 ):
     logger.info(f"Received inference request for file: {file.filename}")
 
-    # 1. Validate file extension
     if not file.filename.lower().endswith(('.jpg', '.jpeg', '.png', '.tiff', '.tif')):
         logger.error(f"Unsupported file format rejected: {file.filename}")
         raise HTTPException(
@@ -96,7 +135,6 @@ async def run_inference(
             detail="Unsupported file format. Only JPG, PNG, and TIFF are supported."
         )
 
-    # 2. Parse preprocessing config JSON
     config = {}
     if preprocessing_config:
         try:
@@ -109,10 +147,7 @@ async def run_inference(
             )
 
     try:
-        # 3. Read raw image bytes
         image_bytes = await file.read()
-
-        # 4. Decode to OpenCV BGR image
         nparr = np.frombuffer(image_bytes, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         if img is None:
@@ -122,7 +157,6 @@ async def run_inference(
                 detail="Failed to decode uploaded image. The file may be corrupted or invalid."
             )
 
-        # 5. Run end-to-end inspection pipeline (pass original bytes for saving)
         result = pipeline.run(
             img,
             image_id=file.filename,
@@ -138,3 +172,42 @@ async def run_inference(
             status_code=500,
             detail=f"Internal inference engine execution failure: {str(e)}"
         )
+
+
+@router.get("/tickets")
+def get_tickets(status: Optional[str] = Query(None)):
+    """Retrieve maintenance tickets, optionally filtered by status ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED')."""
+    try:
+        tickets = repo.get_tickets(status=status)
+        return {"success": True, "tickets": tickets}
+    except Exception as e:
+        logger.error(f"Failed to fetch maintenance tickets: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.patch("/tickets/{ticket_id}/status")
+def update_ticket_status(ticket_id: str, payload: TicketStatusUpdateRequest):
+    """Update status of a maintenance ticket ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED')."""
+    try:
+        success = repo.update_ticket_status(ticket_id, payload.status)
+        if not success:
+            raise HTTPException(status_code=404, detail=f"Ticket '{ticket_id}' not found.")
+        return {"success": True, "ticket_id": ticket_id, "status": payload.status.upper()}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        logger.error(f"Error updating ticket status: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/history")
+def get_inspection_history(limit: int = 50):
+    """Retrieve recent inspection run records from SQLite database."""
+    try:
+        history = repo.get_history(limit=limit)
+        return {"success": True, "history": history}
+    except Exception as e:
+        logger.error(f"Failed to fetch inspection history: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))

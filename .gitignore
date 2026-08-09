@@ -18,3 +18,6 @@ venv/
 # Backend generated outputs
 backend/outputs/
 backend/scratch/
+
+# SolarLens runtime database
+backend/database/*.db
